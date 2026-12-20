@@ -58,6 +58,8 @@ class Romaji_Lyrics {
 		".lyrics-lyricsContent-text",
 		".C8vlCbXzAR7qEMsoQG1r",
 		".LFG5utG7LPiCVtel1IZQ",
+		".tUO1WBVA3vpkKoCsTCU_",
+		'[style*="--lyrics-color-active"] > div > div > div > div > div',
 		'[data-testid="lyrics-line"]',
 		'[data-testid="lyrics-line-always-visible"]',
 		'[data-testid="lyrics-line-collapsible"]',
@@ -322,26 +324,24 @@ class Romaji_Lyrics {
 	}
 
 	static addControlUI() {
-		const trap = new Mousetrap();
-		trap.handleKey = (character, modifiers, e) => {
-			if (e.type == "keydown") {
-				if (character == "tab" && modifiers.includes("ctrl")) {
-					this.enabled = !this.enabled;
-					this.lineCache.clear();
-					if (!this.enabled) this.restoreOriginals();
+		document.addEventListener("keydown", (e) => {
+			if (e.ctrlKey && e.key === "Tab") {
+				e.preventDefault();
+				this.enabled = !this.enabled;
+				this.lineCache.clear();
+				if (!this.enabled) this.restoreOriginals();
 
-					if (this.enabled) {
-						const divs = document.querySelectorAll(this.LYRIC_DIV_SELECTOR);
-						for (const div of divs) this.handleElementSync(div);
-						this.bulkTranslateAll();
-					}
-
-					Spicetify.showNotification(
-						this.enabled ? "Romaji lyrics: ON" : "Romaji lyrics: OFF"
-					);
+				if (this.enabled) {
+					const divs = document.querySelectorAll(this.LYRIC_DIV_SELECTOR);
+					for (const div of divs) this.handleElementSync(div);
+					this.bulkTranslateAll();
 				}
+
+				Spicetify.showNotification(
+					this.enabled ? "Romaji lyrics: ON" : "Romaji lyrics: OFF"
+				);
 			}
-		};
+		});
 	}
 }
 
