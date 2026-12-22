@@ -1,7 +1,12 @@
 # Spicetify Romaja Lyrics
 [Spicetify](https://github.com/spicetify/spicetify-cli) extension to convert Korean lyrics to Romaja. 
-* Auto detects Korean lyrics and converts them to Romaja
-* UI options are planned in future updates.
+
+## Features
+
+- Automatically detects and romanizes Korean lyrics.
+- Supports newer Spotify lyric layouts, with legacy selectors retained as fallbacks.
+- Performs romanization locally without external API requests.
+- Detects lyric changes automatically using MutationObserver.
 
 ## ⚙️ Install Manually
 Copy `romaja_lyrics.js` into your [Spicetify](https://github.com/spicetify/spicetify-cli) extensions directory:
@@ -18,9 +23,10 @@ spicetify apply
 ```
 
 ## Usage
-Simply open the lyrics for a Korean Song and Romaja Lyrics will convert the songtext.
 
-Control options are planned in future updates.
+Open the lyrics for any Korean song to automatically display its romanized lyrics.
+
+Press Ctrl + Tab to toggle between the original Korean lyrics and Romaja.
 
 ## Credit
 

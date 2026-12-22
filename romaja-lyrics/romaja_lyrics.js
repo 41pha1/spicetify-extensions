@@ -1,99 +1,157 @@
-﻿//@ts-check
-
-// NAME: Romaja Lyrics
+// NAME: Korean Romaja Lyrics (Compatibility Fix)
 // AUTHOR: A1pha1
-// DESCRIPTION: Convert Korean Lyrics to Romaja to sing along for non natives!
+// DESCRIPTION: Offline Korean lyric romanization for newer and older Spotify clients.
+// Replaces the UI integration from 41pha1's Romaja Lyrics extension.
+// Original extension: https://github.com/41pha1/spicetify-extensions/tree/main/romaja-lyrics
+// Uses the original bundled Aromanize-js transliteration engine (MIT).
 
-class Korean_Translator {
-    async romanize(text) {
-       return Aromanize.romanize(text);
-    }
-}
+(function koreanRomajaLyrics() {
+    "use strict";
 
-class Romaja_Lyrics
-{
-    static LYRIC_DIV_SELECTOR = ".lyrics-lyricsContent-text";
-    static translator = new Korean_Translator();
-    static translated_lyrics = null;
-    static original_lyrics = null;
-    static enabled = true;
-    static mode = "romaji"
-    static target = "spaced";
+    // Verified against the user's Spotify client, with older and alternate
+    // lyrics views retained as fallbacks. No unscoped lyric-text searches.
+    const SELECTOR = [
+        '[style*="--lyrics-color-background"] div[dir="auto"]',
+        '[data-testid="lyrics-container"] [data-testid="fullscreen-lyric"]',
+        '[data-testid="lyrics-container"] div[dir="auto"]',
+        '[data-testid="lyrics-line"]',
+        '.lyrics-lyricsContent-text'
+    ].join(", ");
+    const HANGUL = /[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\ud7b0-\ud7ff]/;
+    const originals = new WeakMap();
+    let enabled = true;
+    let scheduled = false;
 
-    static eventLoop()
-    {
-        const currentLyrics = this.getLyrics();
-        
-        if(currentLyrics && !this.original_lyrics || !(currentLyrics == this.translated_lyrics)){
-            this.original_lyrics = currentLyrics;
-            this.translateLyrics(this.original_lyrics);
+    function updateText(node) {
+        const current = node.data;
+        let saved = originals.get(node);
+
+        // Spotify can reuse a text node for a new song or lyric. If the
+        // value isn't ours anymore, treat the current value as the source.
+        if (!saved || (current !== saved.original && current !== saved.romanized)) {
+            if (!HANGUL.test(current)) {
+                originals.delete(node);
+                return;
+            }
+            saved = {
+                original: current,
+                romanized: Aromanize.romanize(current.normalize("NFC"))
+            };
+            originals.set(node, saved);
         }
-    
-        setTimeout(this.eventLoop.bind(this), 50)
+
+        const desired = enabled ? saved.romanized : saved.original;
+        if (current !== desired) node.data = desired;
     }
 
-    static addControlUI()
-    {
-        const trap = new Mousetrap();
-        trap.handleKey = (character, modifiers, e) => {
-			if (e.type == "keydown") {
-				if(character == "tab" && modifiers.includes("ctrl"))
-                {
-                    this.enabled = !this.enabled;
-                    Romaja_Lyrics.translateLyrics(Romaja_Lyrics.original_lyrics);
+    function updateLyrics() {
+        scheduled = false;
+        const seen = new Set();
+        for (const line of document.querySelectorAll(SELECTOR)) {
+            // Change text only: leave Spotify's lyric markup, classes,
+            // event handlers and word-level highlight elements in place.
+            const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT, {
+                acceptNode(node) {
+                    const element = node.parentElement;
+                    if (!element || element.closest("script, style, button, svg")) {
+                        return NodeFilter.FILTER_REJECT;
+                    }
+                    return NodeFilter.FILTER_ACCEPT;
                 }
-			}
-		};
-    }
-    
-    static getLyrics() 
-    {
-        const lyrics_div = document.querySelectorAll(Romaja_Lyrics.LYRIC_DIV_SELECTOR);
-
-        if(!lyrics_div) return null;
-    
-        var lyrics = "";
-        for (let lyric_div of lyrics_div) lyrics += lyric_div.innerHTML + "\n";
-        lyrics = lyrics.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-        return lyrics;
-    }
-    
-    static translateLyrics(lyrics) 
-    {
-        if(!this.isKorean(lyrics)) return;
-
-        if(!this.enabled){
-            this.translated_lyrics = this.original_lyrics;
-            Romaja_Lyrics.applyTranslation();
-            return;
+            });
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                if (!seen.has(node)) {
+                    seen.add(node);
+                    updateText(node);
+                }
+            }
         }
-        
-        this.translator.romanize(lyrics).then((r) => {Romaja_Lyrics.translated_lyrics = r; Romaja_Lyrics.applyTranslation()});
     }
-    
-    static applyTranslation()
-    {
-        const lyrics_div = document.querySelectorAll(Romaja_Lyrics.LYRIC_DIV_SELECTOR);
-        if(!lyrics_div || !this.translated_lyrics) return;
-    
-        var lyrics_array = this.translated_lyrics.split("\n");
-        for (var j = 0; j < lyrics_div.length; j++) lyrics_div[j].innerHTML = lyrics_array[j];
+
+    function scheduleUpdate() {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(updateLyrics);
     }
-    
-    static isKorean(f) {
-        return /[\uac00-\ud7af]|[\u1100-\u11ff]|[\u3130-\u318f]|[\ua960-\ua97f]|[\ud7b0-\ud7ff]/g.test(f);
+
+    function touchesLyrics(mutation) {
+        const target = mutation.target.nodeType === Node.ELEMENT_NODE
+            ? mutation.target : mutation.target.parentElement;
+        if (target && target.closest(SELECTOR)) return true;
+        if (mutation.type === "attributes") {
+            // A preexisting lyrics wrapper may acquire its new selector.
+            if (target && target.matches('[style*="--lyrics-color-background"], [data-testid="lyrics-container"]')) {
+                return !!target.querySelector(SELECTOR);
+            }
+            return false;
+        }
+        if (mutation.type !== "childList") return false;
+        for (const node of mutation.addedNodes) {
+            if (node.nodeType === Node.ELEMENT_NODE &&
+                (node.matches(SELECTOR) || node.querySelector(SELECTOR))) return true;
+        }
+        return false;
     }
-}
 
-(function romaja_lyrics() {
-    new Romaja_Lyrics();
-    Romaja_Lyrics.addControlUI();
-    Romaja_Lyrics.eventLoop();
-})();
+    function start() {
+        const observer = new MutationObserver(records => {
+            if (records.some(touchesLyrics)) scheduleUpdate();
+        });
+        observer.observe(document.documentElement, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+            attributes: true,
+            attributeFilter: ["class", "style", "dir", "data-testid"]
+        });
 
+        // Preserve the original Ctrl+Tab shortcut without Mousetrap.
+        document.addEventListener("keydown", event => {
+            if (!event.ctrlKey || event.altKey || event.metaKey ||
+                event.shiftKey || event.key !== "Tab" || event.repeat) return;
+            if (event.target instanceof Element &&
+                event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+            event.preventDefault();
+            enabled = !enabled;
+            scheduleUpdate();
+            const message = "Korean Romaja Lyrics: " + (enabled ? "enabled" : "original");
+            if (typeof window.Spicetify?.showNotification === "function") {
+                window.Spicetify.showNotification(message);
+            } else {
+                console.info(message);
+            }
+        }, true);
 
-/** @license Aromanize-js 2017 - Fajar Chandra [ https://github.com/fujaru/aromanize-js ] The MIT License */
+        scheduleUpdate();
+        console.info("[Romaja Lyrics] Compatibility fix loaded.");
+    }
 
+    // Original Aromanize-js engine from the extension, with a local
+    // variable declaration corrected to avoid leaking nextIdx globally.
+    /*
+MIT License
+
+Copyright (c) 2017 Fajar Chandra 
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+    */
 var Aromanize = {
 
     ////////////////////////////////////////////////////////////////////
@@ -496,7 +554,7 @@ var Aromanize = {
             // 0x1100 is the first hangul jaeum in unicode table
             // 0x1161 is the first hangul moeum in unicode table
             // 0x11A8 is the first hangul batchim in unicode table
-            nextIdx = args.text.charCodeAt(i) - 0xAC00;
+            var nextIdx = args.text.charCodeAt(i) - 0xAC00;
             if(!isNaN(nextIdx) && nextIdx >= 0 && nextIdx <= 11171) {
                 next = String.fromCharCode(Math.floor(nextIdx / 588) + 0x1100)
                     + String.fromCharCode(Math.floor(nextIdx % 588 / 28) + 0x1161)
@@ -662,3 +720,7 @@ var Aromanize = {
     },
 
 };
+    if (document.documentElement) start();
+    else document.addEventListener("DOMContentLoaded", start, { once: true });
+})();
+
